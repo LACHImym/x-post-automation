@@ -1,0 +1,50 @@
+name: Daily X Post Generation
+
+on:
+  schedule:
+    # 毎日 7:00 JST (22:00 UTC) に投稿素材を生成
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: '実行モード'
+        required: false
+        default: 'full'
+        type: choice
+        options:
+          - full
+          - engagement-only
+          - backfill
+
+jobs:
+  generate-posts:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.11'
+    - run: pip install -r requirements.txt
+
+    - name: Run post generation (full)
+      if: ${{ github.event.inputs.mode != 'engagement-only' && github.event.inputs.mode != 'backfill' }}
+      env:
+        GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+        TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+        X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+      run: python orchestrator.py
+
+    - name: Run engagement update only
+      if: ${{ github.event.inputs.mode == 'engagement-only' }}
+      env:
+        NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+        X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+      run: python -c "from agents.engagement_tracker import update_engagement; update_engagement()"
+
+    - name: Run engagement backfill
+      if: ${{ github.event.inputs.mode == 'backfill' }}
+      env:
+        NOTION_API_KEY: ${{ secrets.NOTION_API_KEY }}
+        X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+      run: python -c "from agents.engagement_tracker import backfill_engagement; backfill_engagement()"
